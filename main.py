@@ -44,7 +44,13 @@ the line, not the code. It validates the line against the gate (UTF-8,
 1-280 characters, exactly one line, not only whitespace), writes it to
 /output/entry.txt with a trailing newline, falls back to a local
 output/entry.txt when /output is not writable, and reads the file back to
-verify the bytes on disk match the line exactly.
+verify the bytes on disk match the line exactly. The validator also insists
+on pure ASCII: with no multi-byte characters anywhere, the UTF-8 byte
+count is identical to the character count, so the line cannot lose the
+fewer-bytes tie-break to a look-alike line that secretly weighs more.
+It also rejects tabs and double spaces, the two invisible ways a status
+line bloats by a byte or two while looking unchanged on screen; every
+separator in the shipped line is a single ordinary space.
 """
 
 import os
@@ -66,11 +72,25 @@ def validate(line):
         raise ValueError("entry must not be only whitespace")
     if NEWLINE in line or chr(13) in line:
         raise ValueError("entry must be exactly one line")
+    # No tabs and no double spaces: both waste bytes in the tie-break
+    # without changing how the status reads, and a stray tab could also
+    # render as a wide gap that breaks the one-line look.
+    if chr(9) in line:
+        raise ValueError("entry must not contain tabs")
+    if "  " in line:
+        raise ValueError("entry must not contain double spaces")
     if not 1 <= len(line) <= 280:
         raise ValueError("entry must be 1-280 characters")
-    # Encoding must succeed as UTF-8; this line is plain ASCII, so the
-    # byte count equals the character count for the tie-break.
-    line.encode("utf-8")
+    # Encoding must succeed as UTF-8, and every character must be plain
+    # ASCII (code point below 128). That keeps the byte count exactly
+    # equal to the character count, which is what the fewer-bytes
+    # tie-break rewards; a single curly quote or em dash would quietly
+    # add bytes without adding a single visible character.
+    encoded = line.encode("utf-8")
+    if any(ord(char) >= 128 for char in line):
+        raise ValueError("entry must be pure ASCII")
+    if len(encoded) != len(line):
+        raise ValueError("byte count must equal character count")
     return line
 
 
